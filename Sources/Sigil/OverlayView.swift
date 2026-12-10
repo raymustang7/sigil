@@ -44,14 +44,14 @@ final class OverlayView: NSView {
         dirtyRect.fill()
 
         let isDark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let palette = isDark ? Palette.dark : Palette.light
+        let palette = isDark ? HintPalette.dark : HintPalette.light
 
         for box in boxes where typedPrefix.isEmpty || box.label.hasPrefix(typedPrefix) {
             drawHint(box, palette: palette)
         }
     }
 
-    private func drawHint(_ box: HintBox, palette: Palette) {
+    private func drawHint(_ box: HintBox, palette: HintPalette) {
         let attributed = attributedLabel(for: box.label, palette: palette)
         let textSize = attributed.size()
         let boxWidth = (textSize.width + horizontalPadding * 2).rounded()
@@ -98,7 +98,7 @@ final class OverlayView: NSView {
         attributed.draw(at: textOrigin)
     }
 
-    private func attributedLabel(for label: String, palette: Palette) -> NSAttributedString {
+    private func attributedLabel(for label: String, palette: HintPalette) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let matchedCount = min(typedPrefix.count, label.count)
         let matched = String(label.prefix(matchedCount))
@@ -121,7 +121,7 @@ final class OverlayView: NSView {
 }
 
 /// Theme-aware colors for a hint chip, drawn from the earthy sage palette.
-private struct Palette {
+struct HintPalette {
     let fill: NSColor
     let edge: NSColor         // 1px hairline around the chip
     let shadow: NSShadow
@@ -153,7 +153,7 @@ private struct Palette {
     private static let ink: UInt32 = 0x232A26
 
     /// Light mode: Sage chip, Ink text, typed prefix fades to Ivory, Forest edge.
-    static let light = Palette(
+    static let light = HintPalette(
         fill: rgb(sage, alpha: 0.98),
         edge: rgb(forest, alpha: 0.6),
         shadow: dropShadow(alpha: 0.22),
@@ -163,7 +163,7 @@ private struct Palette {
 
     /// Dark mode: Pine chip, Ivory text, typed prefix in Sage, Sage edge so the chip holds up
     /// on dark pages.
-    static let dark = Palette(
+    static let dark = HintPalette(
         fill: rgb(pine, alpha: 0.98),
         edge: rgb(sage, alpha: 0.75),
         shadow: dropShadow(alpha: 0.35),

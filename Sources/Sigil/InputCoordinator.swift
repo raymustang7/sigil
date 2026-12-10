@@ -5,7 +5,9 @@ import AppKit
 final class InputCoordinator {
     private let inputTap = InputTap()
     private let hintMode = HintModeController()
-    private let switcher = WindowSwitcherController()
+    /// Watches window activity in the background so the switcher can rank windows instantly.
+    private let tracker = WindowActivityTracker()
+    private lazy var switcher = WindowSwitcherController(tracker: tracker)
 
     /// Shared list of apps/sites where Visual mode stays transparent. Owned here so both the mode
     /// controller (reads it) and the menu (mutates it) work off the same instance.
@@ -61,11 +63,15 @@ final class InputCoordinator {
         inputTap.onKeyDown = { [weak self] stroke in
             self?.route(stroke) ?? false
         }
-        return inputTap.start()
+        let started = inputTap.start()
+        // Does nothing until Screen Recording is granted; the switcher starts it again then.
+        if started { tracker.start() }
+        return started
     }
 
     func stop() {
         inputTap.stop()
+        tracker.stop()
     }
 
     /// Returns `true` to consume the event.
@@ -86,6 +92,8 @@ final class InputCoordinator {
             visualMode.activate()
             return true
         }
+        // A key going through to an app means the front window is in use right now.
+        tracker.noteKeystroke()
         return false
     }
 }

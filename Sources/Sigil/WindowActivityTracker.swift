@@ -143,7 +143,8 @@ final class WindowActivityTracker {
 
     /// A fresh window list with everything known about each window. `completion` runs on main.
     func snapshot(completion: @escaping (Snapshot) -> Void) {
-        queue.async { [weak self] in
+        // The user is waiting on this one: run it ahead of the background ticks.
+        queue.async(qos: .userInteractive) { [weak self] in
             guard let self else { return }
             let (windows, currentID) = self.observe()
             let playing = AudioActivity.pidsPlayingAudio(windowOwners: Set(windows.map(\.pid)))

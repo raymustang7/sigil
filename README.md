@@ -45,18 +45,32 @@ information that VoiceOver uses, so apps need no plugin or integration
 
 ### Window switcher
 
-Press **Control + Shift + Space** and start typing a window title or an app name. The list
-narrows as you type.
+Press **Control + Shift + Space**. A glass panel opens on the display you are working on and
+shows every window that is on screen, across all displays, as a large preview with its app icon
+and title. Each preview carries a letter; type it to jump to that window.
+
+The order is meant to put the window you want first:
+
+- Windows you can see come first, then windows hidden behind others (slightly dimmed).
+- Inside each group, windows are sorted by a score: how recently you used them, whether their
+app is playing audio, whether their content is changing, and whether their title just changed.
+- A green **♪** marks a window whose app is playing audio; a green **●** marks one that is
+doing something (content or title changing).
 
 | Key | Action |
 |-----|--------|
-| **Control + Shift + Space** | Open the switcher |
-| typing | Filter by window title or app name |
-| **1–9** or **Return** | Focus the chosen result |
+| **Control + Shift + Space** | Open the switcher; press again to close |
+| the letter on a preview | Focus that window |
+| **Return** | Focus the first preview |
+| **Delete** | Undo the last typed letter |
 | **Esc** | Cancel |
 
-> Window titles are read through the Accessibility API, which only exposes windows on the
-> current Space. Windows on other Spaces are still reachable by their app name.
+> Only windows on screen are listed. Minimized windows and windows on other Spaces are left out.
+> Audio is attributed to the app, not the window: when one Chrome window plays music, every
+> Chrome window shows ♪ and the one you used last comes first.
+
+The scoring criteria and their weights are constants at the top of
+`Sources/Sigil/WindowScore.swift`.
 
 ### Workspace manager
 
@@ -146,7 +160,11 @@ and re-stack windows, minimize the rest. Snapshots are plain JSON in
 | Click-through overlay | `OverlayController` / `OverlayView` |
 | Activating the target (press → focus → synthetic click) | `ActionExecutor` |
 | Hint mode end to end | `HintModeController` |
-| Window switcher | `WindowSwitcher` / `WindowSwitcherController` / `SwitcherOverlay` |
+| Window switcher: hotkey mode and focusing | `WindowSwitcherController` / `WindowSwitcher` |
+| Window ranking (weights at the top) | `WindowScore` |
+| On-screen windows and how much of each is showing | `WindowCatalog` / `Occlusion` |
+| Background activity tracking | `WindowActivityTracker` / `AudioActivity` / `WindowCapture` |
+| Switcher grid and glass panel | `SwitcherGridLayout` / `SwitcherPanel` |
 | Workspaces | `WorkspaceMenuController` / `WorkspaceSwitcher` / `WorkspaceStore` |
 | Settings | `SigilSettings` / `SettingsWindowController` |
 
@@ -157,6 +175,9 @@ and re-stack windows, minimize the rest. Snapshots are plain JSON in
 - **Accessibility permission** (System Settings → Privacy & Security → Accessibility). Sigil
 asks on first launch; the menu-bar icon shows a ⚠︎ until access is granted, then Sigil starts
 on its own
+- **Screen Recording permission**, only if you use the window switcher. Sigil asks the first time
+you press its hotkey; it is needed to show window previews and titles. Previews stay in memory
+and are never saved
 - **Automation permission for Google Chrome**, only if you use workspaces with Chrome. macOS
 asks the first time Sigil reads or restores Chrome's tabs
 

@@ -52,4 +52,31 @@ final class ActivityStateTests: XCTestCase {
     func testAudioFlagPassesThrough() {
         XCTAssertTrue(ActivityState().signals(for: 1, current: nil, audio: true, now: 0).audio)
     }
+
+    /// A window that left the screen (other Space, hidden app) and came back must get a rank
+    /// again instead of staying "never used" forever.
+    func testWindowSeenAgainAfterBeingPrunedGetsARank() {
+        var s = ActivityState()
+        s.seed(zOrder: [1, 2])
+        s.noteFront(2)
+        s.prune(live: [2])
+        s.seed(zOrder: [2, 1])
+        XCTAssertEqual(s.signals(for: 1, current: 2, audio: false, now: 0).recencyRank, 0)
+    }
+
+    private func window(_ id: CGWindowID, pid: pid_t, z: Int) -> WindowInfo {
+        WindowInfo(id: id, pid: pid, appName: "", title: "", bounds: CGRect(x: 0, y: 0, width: 100, height: 100), zIndex: z, uncoveredShare: 1)
+    }
+
+    func testCurrentWindowIsTheFrontAppsFirstWindow() {
+        let windows = [window(1, pid: 10, z: 0), window(2, pid: 20, z: 1), window(3, pid: 20, z: 2)]
+        XCTAssertEqual(WindowActivityTracker.currentWindow(in: windows, frontPID: 20), 2)
+    }
+
+    /// Finder showing only the desktop, or Sigil's own Settings: no listed window is current.
+    func testNoCurrentWindowWhenTheFrontAppHasNone() {
+        let windows = [window(1, pid: 10, z: 0)]
+        XCTAssertNil(WindowActivityTracker.currentWindow(in: windows, frontPID: 99))
+        XCTAssertNil(WindowActivityTracker.currentWindow(in: windows, frontPID: nil))
+    }
 }

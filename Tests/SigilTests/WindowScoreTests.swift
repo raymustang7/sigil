@@ -70,4 +70,11 @@ final class WindowScoreTests: XCTestCase {
     func testSortedEmptyIsEmpty() {
         XCTAssertEqual(WindowScore.sorted([]), [])
     }
+
+    /// With nothing but the window the user is already in, there is nowhere to switch to.
+    func testOnlyTheCurrentWindowIsNothingToList() {
+        XCTAssertEqual(WindowScore.listable([cand(1, .visible, current: true, sig())]), [])
+        let two = [cand(1, .visible, current: true, sig()), cand(2, .covered, sig())]
+        XCTAssertEqual(WindowScore.listable(two).map(\.id), [1, 2]) // visible part first
+    }
 }

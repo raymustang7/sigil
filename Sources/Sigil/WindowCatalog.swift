@@ -26,6 +26,16 @@ enum WindowCatalog {
         share >= WindowScoreConfig.visibleAreaThreshold ? .visible : .covered
     }
 
+    /// IDs of every window that currently exists, on or off screen. Used only to tell a closed
+    /// window from one that is merely not showing; these are never listed.
+    static func existingWindowIDs() -> Set<CGWindowID> {
+        let options: CGWindowListOption = [.optionAll, .excludeDesktopElements]
+        guard let infoList = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else {
+            return []
+        }
+        return Set(infoList.compactMap { ($0[kCGWindowNumber as String] as? Int).map { CGWindowID($0) } })
+    }
+
     /// On-screen windows, front to back.
     static func onScreenWindows() -> [WindowInfo] {
         let selfPID = pid_t(ProcessInfo.processInfo.processIdentifier)

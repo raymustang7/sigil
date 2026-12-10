@@ -94,6 +94,13 @@ enum WindowScore {
         }
     }
 
+    /// The ranked list the switcher shows. Empty when the only window is the one the user is
+    /// already in: there is nowhere to switch to.
+    static func listable(_ candidates: [WindowCandidate]) -> [WindowCandidate] {
+        guard candidates.contains(where: { !$0.isCurrent }) else { return [] }
+        return sorted(candidates)
+    }
+
     private static func recencyValue(_ s: WindowSignals) -> Double {
         guard let rank = s.recencyRank, rank >= 0 else { return 0 }
         return pow(WindowScoreConfig.recencyStep, Double(rank))

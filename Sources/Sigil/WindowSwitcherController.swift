@@ -2,7 +2,8 @@ import AppKit
 
 /// Drives the window switcher: hotkey → ranked previews of every on-screen window → type a
 /// tile's letters to jump to that window.
-final class WindowSwitcherController {
+// `@unchecked Sendable`: only ever touched on the main thread.
+final class WindowSwitcherController: @unchecked Sendable {
     private enum State {
         case idle
         /// Waiting for the tracker's snapshot; keys are swallowed.
@@ -71,7 +72,7 @@ final class WindowSwitcherController {
                     ?? WindowSignals(recencyRank: nil, audio: false, contentChangeShare: 0, secondsSinceTitleChange: nil)
             )
         }
-        let ranked = WindowScore.sorted(candidates)
+        let ranked = WindowScore.listable(candidates)
         let rankedWindows = ranked.compactMap { byID[$0.id] }
 
         let layout = SwitcherGridLayout.layout(

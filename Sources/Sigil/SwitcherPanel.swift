@@ -316,7 +316,7 @@ final class SwitcherNoticeView: NSView {
 
         let body = NSAttributedString(
             string: "Sigil shows a preview of each window. Allow it in System Settings → Privacy & Security → "
-                + "Screen Recording, then press Control + Shift + Space again.",
+                + "Screen Recording, then quit and reopen Sigil.",
             attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: .regular),
                 .foregroundColor: NSColor.secondaryLabelColor,

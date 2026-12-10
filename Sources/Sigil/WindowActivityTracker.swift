@@ -6,18 +6,16 @@ import CoreGraphics
 struct ActivityState {
     /// Most recently used first.
     private var mru: [CGWindowID] = []
-    private var seeded = false
     private var titles: [CGWindowID: String] = [:]
     private var titleChangedAt: [CGWindowID: TimeInterval] = [:]
     private var lastSignature: [CGWindowID: [UInt8]] = [:]
     /// Recent picture comparisons, oldest first; true = the picture changed.
     private var changes: [CGWindowID: [Bool]] = [:]
 
-    /// Gives the list a starting order (front-to-back approximates recent use). Only the first
-    /// call has any effect, so history is never overwritten.
+    /// Adds windows not seen before to the end of the list, in front-to-back order (which
+    /// approximates recent use). Windows already in the list keep their place, so history is
+    /// never overwritten; a window that comes back after leaving the screen gets a rank again.
     mutating func seed(zOrder: [CGWindowID]) {
-        guard !seeded else { return }
-        seeded = true
         for id in zOrder where !mru.contains(id) { mru.append(id) }
     }
 
@@ -71,7 +69,8 @@ struct ActivityState {
 /// Runs in the background and keeps `ActivityState` current, so the switcher can rank windows
 /// the instant it opens. Does nothing until Screen Recording is granted, and rests while the
 /// screen is asleep or the session is switched out.
-final class WindowActivityTracker {
+// `@unchecked Sendable`: mutable state is confined to `queue` (or to main where marked).
+final class WindowActivityTracker: @unchecked Sendable {
     struct Snapshot {
         /// Fresh list, front to back.
         let windows: [WindowInfo]
@@ -96,14 +95,27 @@ final class WindowActivityTracker {
     private var capturing = false
     private var paused = false
 
+    /// The frontmost app, as AppKit reports it on the main thread.
+    private var frontPID: pid_t?
+
     // Touched only on the main thread.
     private var lastKeystrokeRefresh: TimeInterval = 0
+
+    /// The window the user is in: the frontmost app's first window in the front-to-back list.
+    /// nil when that app has no listed window (Finder showing only the desktop, Sigil's own
+    /// Settings), so that no other app's window is mistaken for the current one.
+    static func currentWindow(in windows: [WindowInfo], frontPID: pid_t?) -> CGWindowID? {
+        guard let frontPID else { return nil }
+        return windows.first { $0.pid == frontPID }?.id
+    }
 
     /// Safe to call repeatedly; starts once Screen Recording has been granted.
     func start() {
         guard timer == nil, WindowCapture.hasPermission else { return }
 
         let center = NSWorkspace.shared.notificationCenter
+        let initialFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        queue.async { [weak self] in self?.frontPID = initialFront }
         let pause: (Notification) -> Void = { [weak self] _ in self?.queue.async { self?.paused = true } }
         let resume: (Notification) -> Void = { [weak self] _ in self?.queue.async { self?.paused = false } }
         observers = [
@@ -111,6 +123,11 @@ final class WindowActivityTracker {
             center.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: nil, using: pause),
             center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: nil, using: resume),
             center.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: nil, using: resume),
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let pid = app?.processIdentifier
+                self?.queue.async { self?.frontPID = pid }
+            },
         ]
 
         let timer = DispatchSource.makeTimerSource(queue: queue)
@@ -187,9 +204,12 @@ final class WindowActivityTracker {
     /// Returns the list and the window the user is in.
     private func observe() -> ([WindowInfo], CGWindowID?) {
         let windows = WindowCatalog.onScreenWindows()
-        let live = Set(windows.map(\.id))
+        // Forget only windows that no longer exist anywhere. One that is merely off screen
+        // (another Space, a hidden app, minimized) keeps its history for when it returns.
+        let live = WindowCatalog.existingWindowIDs().union(windows.map(\.id))
         state.prune(live: live)
-        thumbnails = thumbnails.filter { live.contains($0.key) }
+        let onScreen = Set(windows.map(\.id))
+        thumbnails = thumbnails.filter { onScreen.contains($0.key) }
         state.seed(zOrder: windows.map(\.id))
 
         let now = ProcessInfo.processInfo.systemUptime
@@ -197,10 +217,7 @@ final class WindowActivityTracker {
             state.noteTitle(window.id, window.title, now: now)
         }
 
-        // The window in use is the frontmost window of the frontmost app; the list is front to
-        // back, so that is the app's first entry.
-        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let current = (windows.first { $0.pid == frontPID } ?? windows.first)?.id
+        let current = Self.currentWindow(in: windows, frontPID: frontPID)
         if let current { state.noteFront(current) }
         return (windows, current)
     }

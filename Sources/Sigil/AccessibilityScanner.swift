@@ -377,32 +377,8 @@ final class AccessibilityScanner {
 
     /// Whether `rect` has any region (larger than a shadow sliver) not covered by `covers`.
     private func hasUncoveredArea(_ rect: CGRect, covers: [CGRect]) -> Bool {
-        var fragments = [rect]
-        for cover in covers where cover.intersects(rect) {
-            fragments = fragments.flatMap { subtract($0, cover) }
-            if fragments.isEmpty { return false }
-        }
-        return fragments.contains { $0.width >= minVisibleSliver && $0.height >= minVisibleSliver }
-    }
-
-    /// The parts of `rect` not covered by `cover` (0–4 axis-aligned sub-rects).
-    private func subtract(_ rect: CGRect, _ cover: CGRect) -> [CGRect] {
-        let c = rect.intersection(cover)
-        if c.isNull || c.isEmpty { return [rect] }
-        var pieces: [CGRect] = []
-        if c.minY > rect.minY {
-            pieces.append(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: c.minY - rect.minY))
-        }
-        if c.maxY < rect.maxY {
-            pieces.append(CGRect(x: rect.minX, y: c.maxY, width: rect.width, height: rect.maxY - c.maxY))
-        }
-        if c.minX > rect.minX {
-            pieces.append(CGRect(x: rect.minX, y: c.minY, width: c.minX - rect.minX, height: c.height))
-        }
-        if c.maxX < rect.maxX {
-            pieces.append(CGRect(x: c.maxX, y: c.minY, width: rect.maxX - c.maxX, height: c.height))
-        }
-        return pieces
+        Occlusion.uncoveredFragments(of: rect, covers: covers)
+            .contains { $0.width >= minVisibleSliver && $0.height >= minVisibleSliver }
     }
 
     /// Decode a `kCGWindowBounds` dictionary into a rect (global, top-left origin — same space

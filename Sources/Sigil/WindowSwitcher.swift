@@ -110,11 +110,7 @@ enum WindowSwitcher {
             AX.setBool(window, kAXMinimizedAttribute as String, false)
         }
         if let app = NSRunningApplication(processIdentifier: entry.pid) {
-            if #available(macOS 14.0, *) {
-                app.activate()
-            } else {
-                app.activate(options: [.activateIgnoringOtherApps])
-            }
+            app.activate()
         }
         if let window = entry.window {
             AX.perform(window, kAXRaiseAction as String)

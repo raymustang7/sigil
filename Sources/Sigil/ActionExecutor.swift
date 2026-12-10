@@ -94,11 +94,7 @@ enum ActionExecutor {
         var pid: pid_t = 0
         if AXUIElementGetPid(scanned.element, &pid) == .success,
            let app = NSRunningApplication(processIdentifier: pid) {
-            if #available(macOS 14.0, *) {
-                app.activate()
-            } else {
-                app.activate(options: [.activateIgnoringOtherApps])
-            }
+            app.activate()
         }
         AX.perform(window, kAXRaiseAction as String)
         Log.write("execute: raised target window before activation")

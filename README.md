@@ -152,7 +152,7 @@ and re-stack windows, minimize the rest. Snapshots are plain JSON in
 
 ## Requirements
 
-- macOS 13 or later
+- macOS 14 or later
 - Xcode with the Swift 6 toolchain, to build
 - **Accessibility permission** (System Settings → Privacy & Security → Accessibility). Sigil
 asks on first launch; the menu-bar icon shows a ⚠︎ until access is granted, then Sigil starts

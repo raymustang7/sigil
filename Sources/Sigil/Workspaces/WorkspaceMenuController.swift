@@ -12,8 +12,28 @@ final class WorkspaceMenuController: NSObject, NSMenuDelegate {
 
     private let store: WorkspaceStore
     private let transition = WorkspaceTransition()
-    /// True while a snapshot or switch is in flight; further actions are ignored until it ends.
-    private var busy = false
+    /// Held while a snapshot or switch is in flight; further actions are ignored until it ends
+    /// or the watchdog gives up on it.
+    private var gate = OperationGate()
+    private var busy: Bool { gate.isBusy }
+    /// True while a snapshot or switch is running.
+    var isBusy: Bool { gate.isBusy }
+
+    /// A switch or snapshot that has not come back after this long is given up on: the overlay
+    /// comes down and workspaces can be used again. (Each call to another app already times
+    /// out on its own; this is the backstop for many slow calls in a row.)
+    static let operationTimeout: TimeInterval = 45
+
+    /// Starts an operation, or returns `nil` when one is already running. `onTimeout` runs on
+    /// the main thread if the watchdog has to give up on it.
+    private func begin(onTimeout: @escaping () -> Void) -> Int? {
+        guard let token = gate.begin() else { return nil }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.operationTimeout) { [weak self] in
+            guard let self, self.gate.expire(token) else { return }
+            onTimeout()
+        }
+        return token
+    }
 
     init(store: WorkspaceStore = .shared) {
         self.store = store
@@ -37,6 +57,15 @@ final class WorkspaceMenuController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        if store.isReadOnly {
+            menu.addItem(disabled("Saved workspaces could not be read; changes will not be saved"))
+            menu.addItem(.separator())
+        }
+        if let kept = store.unreadableBackup {
+            menu.addItem(disabled("Saved workspaces could not be read"))
+            menu.addItem(disabled("   Kept as \(kept.lastPathComponent)"))
+            menu.addItem(.separator())
+        }
         for display in WorkspaceDisplays.all() {
             menu.addItem(disabled(display.name))
 
@@ -88,14 +117,27 @@ final class WorkspaceMenuController: NSObject, NSMenuDelegate {
     // MARK: - Actions
 
     @objc private func switchWorkspace(_ sender: NSMenuItem) {
-        guard let p = sender.representedObject as? Payload, let ws = p.workspace, !busy else { return }
-        busy = true
-        transition.show(on: p.display, title: ws.name)
+        guard let p = sender.representedObject as? Payload, let ws = p.workspace else { return }
+        switchTo(ws, on: p.display)
+    }
+
+    /// Switches `display` to `ws`, showing the transition overlay. Also used by the workspace
+    /// picker. Ignored while another snapshot or switch is in flight.
+    func switchTo(_ ws: Workspace, on display: WorkspaceDisplay) {
+        let started = begin { [weak self] in
+            self?.transition.dismiss()
+            Log.write("workspace switch to \(ws.name) gave up after \(Int(Self.operationTimeout)) s")
+            self?.showAlert("Switching to “\(ws.name)” is taking too long",
+                            "An app is not responding. Some windows may not have been restored.")
+        }
+        guard let token = started else { return }
+        transition.show(on: display, title: ws.name)
         WorkspaceSwitcher.queue.async {
             var failure: Error?
-            do { try WorkspaceSwitcher.switchTo(ws, on: p.display) } catch { failure = error }
+            do { try WorkspaceSwitcher.switchTo(ws, on: display) } catch { failure = error }
             DispatchQueue.main.async {
-                self.busy = false
+                // After the watchdog gave up, the overlay is already down and the user was told.
+                guard self.gate.finish(token) else { return }
                 self.transition.dismiss()
                 if let failure {
                     Log.write("workspace switch to \(ws.name) failed: \(failure)")
@@ -120,7 +162,10 @@ final class WorkspaceMenuController: NSObject, NSMenuDelegate {
 
     @objc private func updateActive(_ sender: NSMenuItem) {
         guard let p = sender.representedObject as? Payload, let ws = p.workspace, !busy else { return }
-        snapshot(name: ws.name, id: ws.id, display: p.display, failureTitle: "Could not update snapshot") { _ in }
+        snapshot(name: ws.name, id: ws.id, display: p.display, failureTitle: "Could not update snapshot") { updated in
+            // What is on screen now is this workspace, by the user's own word.
+            self.store.setActive(updated.id, for: p.display.key)
+        }
     }
 
     @objc private func deleteWorkspace(_ sender: NSMenuItem) {
@@ -133,11 +178,16 @@ final class WorkspaceMenuController: NSObject, NSMenuDelegate {
         name: String, id: UUID, display: WorkspaceDisplay, failureTitle: String,
         then: @escaping (Workspace) -> Void
     ) {
-        busy = true
+        let started = begin { [weak self] in
+            Log.write("workspace snapshot gave up after \(Int(Self.operationTimeout)) s")
+            self?.showAlert(failureTitle, "An app is not responding. Nothing was saved.")
+        }
+        guard let token = started else { return }
         WorkspaceSwitcher.queue.async {
             let result = Result { try WorkspaceSwitcher.snapshot(name: name, display: display, id: id) }
             DispatchQueue.main.async {
-                self.busy = false
+                // A snapshot that arrives after the user was told it failed is not stored.
+                guard self.gate.finish(token) else { return }
                 switch result {
                 case .success(let ws):
                     self.store.upsert(ws)
@@ -173,5 +223,34 @@ final class WorkspaceMenuController: NSObject, NSMenuDelegate {
         alert.messageText = title
         alert.informativeText = message
         alert.runModal()
+    }
+}
+
+/// Lets one workspace operation run at a time, and lets a watchdog give up on one that never
+/// returns without the late answer disturbing whatever runs next.
+struct OperationGate {
+    private var current: Int?
+    private var next = 0
+
+    var isBusy: Bool { current != nil }
+
+    /// A token for the new operation, or `nil` while another is running.
+    mutating func begin() -> Int? {
+        guard current == nil else { return nil }
+        next += 1
+        current = next
+        return next
+    }
+
+    /// Ends the operation. `false` if it is no longer the running one (it was given up on).
+    mutating func finish(_ token: Int) -> Bool {
+        guard current == token else { return false }
+        current = nil
+        return true
+    }
+
+    /// Gives up on the operation. `false` if it already finished.
+    mutating func expire(_ token: Int) -> Bool {
+        finish(token)
     }
 }

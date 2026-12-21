@@ -7,6 +7,8 @@ struct KeyStroke {
     let flags: CGEventFlags
     /// Layout-aware characters ignoring modifiers, uppercased (e.g. "A"). May be empty.
     let characters: String
+    /// True for the repeats macOS sends while a key is held down.
+    var isRepeat = false
 
     var hasControl: Bool { flags.contains(.maskControl) }
     var hasCommand: Bool { flags.contains(.maskCommand) }
@@ -29,10 +31,18 @@ struct KeyStroke {
 final class InputTap {
     /// Return `true` to consume the event, `false` to pass it through.
     var onKeyDown: ((KeyStroke) -> Bool)?
+    /// Called when a modifier key goes down or up, with the modifiers now held. Never consumed.
+    var onFlagsChanged: ((CGEventFlags) -> Void)?
+    /// Called for every mouse button press, with its location in global display coordinates
+    /// (origin at the top-left of the primary display). Return `true` to consume the click.
+    var onMouseDown: ((CGPoint) -> Bool)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var watchdog: Timer?
+
+    /// Whether the tap exists (Accessibility granted and `start()` succeeded).
+    var isRunning: Bool { eventTap != nil }
 
     /// Creates and enables the tap. Requires Accessibility permission; returns `false` if the
     /// system refuses to create the tap (typically because permission has not been granted).
@@ -40,7 +50,9 @@ final class InputTap {
     func start() -> Bool {
         guard eventTap == nil else { return true }
 
-        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
+        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.rightMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
 
         guard let tap = CGEvent.tapCreate(
@@ -102,15 +114,42 @@ final class InputTap {
             return Unmanaged.passUnretained(event)
         }
 
+        if type == .flagsChanged {
+            onFlagsChanged?(event.flags)
+            return Unmanaged.passUnretained(event)
+        }
+
+        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
+            let consume = onMouseDown?(event.location) ?? false
+            return consume ? nil : Unmanaged.passUnretained(event)
+        }
+
         guard type == .keyDown, let handler = onKeyDown else {
             return Unmanaged.passUnretained(event)
         }
 
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         let characters = NSEvent(cgEvent: event)?.charactersIgnoringModifiers?.uppercased() ?? ""
-        let stroke = KeyStroke(keyCode: keyCode, flags: event.flags, characters: characters)
+        let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        let stroke = KeyStroke(keyCode: keyCode, flags: event.flags, characters: characters, isRepeat: isRepeat)
 
         let consume = handler(stroke)
         return consume ? nil : Unmanaged.passUnretained(event)
+    }
+}
+
+/// Where a mouse click landed relative to one of Sigil's panels.
+enum PanelClick {
+    /// `eventLocation` is in event coordinates (origin top-left of the primary display),
+    /// `panelFrame` in AppKit screen coordinates (origin bottom-left of the primary display).
+    static func isInside(eventLocation: CGPoint, panelFrame: CGRect?, primaryHeight: CGFloat) -> Bool {
+        guard let panelFrame else { return false }
+        return panelFrame.contains(CGPoint(x: eventLocation.x, y: primaryHeight - eventLocation.y))
+    }
+
+    /// The same check against the live display layout.
+    static func isInside(eventLocation: CGPoint, panelFrame: CGRect?) -> Bool {
+        guard let primary = NSScreen.screens.first else { return false }
+        return isInside(eventLocation: eventLocation, panelFrame: panelFrame, primaryHeight: primary.frame.maxY)
     }
 }

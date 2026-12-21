@@ -8,6 +8,34 @@ final class InputCoordinator {
     /// Watches window activity in the background so the switcher can rank windows instantly.
     private let tracker = WindowActivityTracker()
     private lazy var switcher = WindowSwitcherController(tracker: tracker)
+    private let workspacePicker = WorkspacePickerController()
+    private let settings = SigilSettings.shared
+
+    /// Called with the workspace chosen in the workspace picker.
+    var onWorkspaceChosen: ((Workspace, WorkspaceDisplay) -> Void)? {
+        didSet { workspacePicker.onChoose = onWorkspaceChosen }
+    }
+
+    /// Whether a workspace switch or snapshot is running. The picker does not open then: its
+    /// choice would be ignored.
+    var isWorkspaceBusy: (() -> Bool)?
+
+    /// While set, the next key press goes here instead of to any mode or shortcut, and is
+    /// consumed. Settings uses it to record a shortcut, so a combination that is currently one
+    /// of Sigil's own can be recorded too.
+    private var keyCapture: ((KeyStroke) -> Void)?
+
+    /// Hands the next key press to `handler` (once). Returns `false` if the keyboard tap is
+    /// not running, in which case nothing will arrive.
+    @discardableResult
+    func captureNextKey(_ handler: @escaping (KeyStroke) -> Void) -> Bool {
+        keyCapture = handler
+        return inputTap.isRunning
+    }
+
+    func cancelKeyCapture() {
+        keyCapture = nil
+    }
 
     /// Shared list of apps/sites where Visual mode stays transparent. Owned here so both the mode
     /// controller (reads it) and the menu (mutates it) work off the same instance.
@@ -63,6 +91,12 @@ final class InputCoordinator {
         inputTap.onKeyDown = { [weak self] stroke in
             self?.route(stroke) ?? false
         }
+        inputTap.onMouseDown = { [weak self] location in
+            self?.mouseDown(at: location) ?? false
+        }
+        inputTap.onFlagsChanged = { [weak self] flags in
+            self?.modifiersChanged(to: ShortcutModifiers(flags: flags))
+        }
         let started = inputTap.start()
         // Does nothing until Screen Recording is granted; the switcher starts it again then.
         if started { tracker.start() }
@@ -74,19 +108,64 @@ final class InputCoordinator {
         tracker.stop()
     }
 
+    /// A click while hints are showing closes them. A click anywhere outside an open switcher or
+    /// picker closes it and still reaches whatever was clicked. A click on the panel itself does nothing and goes no further (the panel is
+    /// click-through, so it would otherwise land on the window underneath). Returns `true` to
+    /// consume the click.
+    private func mouseDown(at location: CGPoint) -> Bool {
+        if hintMode.isActive {
+            // The click goes through to what was clicked; the hints are stale from here on.
+            hintMode.dismiss(reason: "mouse click")
+            return false
+        }
+        if switcher.isActive { return switcher.handleClick(at: location) }
+        if workspacePicker.isActive { return workspacePicker.handleClick(at: location) }
+        return false
+    }
+
+    /// Modifiers held after the last modifier key event.
+    private var heldModifiers: ShortcutModifiers = []
+
+    /// Once most of the switcher's modifiers are down, its key usually follows within a
+    /// fraction of a second: start capturing previews now so they are ready when it opens.
+    private func modifiersChanged(to current: ShortcutModifiers) {
+        let previous = heldModifiers
+        heldModifiers = current
+        guard keyCapture == nil, !hintMode.isActive, !switcher.isActive, !workspacePicker.isActive,
+              !visualMode.isActive,
+              settings.shortcut(for: .switcher).shouldPrepare(previous: previous, current: current)
+        else { return }
+        switcher.prepare()
+    }
+
     /// Returns `true` to consume the event.
     private func route(_ stroke: KeyStroke) -> Bool {
-        if hintMode.isActive { return hintMode.handle(stroke) }
-        if switcher.isActive { return switcher.handle(stroke) }
-        if visualMode.isActive { return visualMode.handle(stroke) }
-
-        if hintMode.isActivationHotkey(stroke) {
-            hintMode.activate()
+        if let capture = keyCapture {
+            // Wait for a fresh press: a key still held from before Record was clicked is not it.
+            guard !stroke.isRepeat else { return true }
+            keyCapture = nil
+            capture(stroke)
             return true
         }
-        if switcher.isActivationHotkey(stroke) {
+        if settings.isHeldShortcut(stroke) { return true }
+        if hintMode.isActive { return hintMode.handle(stroke) }
+        if switcher.isActive { return switcher.handle(stroke) }
+        if workspacePicker.isActive { return workspacePicker.handle(stroke) }
+        if visualMode.isActive { return visualMode.handle(stroke) }
+
+        // A shortcut is always consumed: the app underneath never sees it.
+        switch settings.action(matching: stroke) {
+        case .hints:
+            hintMode.activate()
+            return true
+        case .switcher:
             switcher.activate()
             return true
+        case .workspaces:
+            if isWorkspaceBusy?() != true { workspacePicker.activate() }
+            return true
+        case nil:
+            break
         }
         if SigilSettings.visualModeEnabled, visualMode.isActivationHotkey(stroke) {
             visualMode.activate()

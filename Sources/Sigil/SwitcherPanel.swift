@@ -22,7 +22,7 @@ final class SwitcherPanelController {
     private var gridView: SwitcherGridView?
     private var noticeView: SwitcherNoticeView?
 
-    /// How dark the working display is tinted behind the panel.
+    /// How dark the main display is tinted behind the panel.
     private let tintAlpha: CGFloat = 0.12
     private let cornerRadius: CGFloat = 16
 
@@ -56,6 +56,12 @@ final class SwitcherPanelController {
         present(on: screen)
     }
 
+    /// The panel's frame on screen while it is showing.
+    var visibleFrame: CGRect? {
+        guard let panel, panel.isVisible else { return nil }
+        return panel.frame
+    }
+
     func hide() {
         panel?.orderOut(nil)
         tint?.orderOut(nil)
@@ -68,6 +74,8 @@ final class SwitcherPanelController {
         tint?.setFrame(screen.frame, display: true)
         tint?.orderFrontRegardless()
         panel?.orderFrontRegardless()
+        // The panel changes size between openings; the shadow must be redrawn for the new shape.
+        panel?.invalidateShadow()
     }
 
     /// Centred on the usable area of `screen`.
@@ -104,9 +112,7 @@ final class SwitcherPanelController {
         effect.material = .hudWindow
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = cornerRadius
-        effect.layer?.masksToBounds = true
+        effect.maskImage = GlassMask.roundedRect(radius: cornerRadius)
         effect.autoresizingMask = [.width, .height]
         panel.contentView = effect
 
@@ -148,10 +154,16 @@ final class SwitcherGridView: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
 
+    /// When each tile's first preview arrived; drives the fade from skeleton to preview.
+    private var revealStarted: [CGWindowID: CFTimeInterval] = [:]
+    private var revealTimer: Timer?
+
     func update(tiles: [SwitcherTile], layout: SwitcherGridLayout.Result, typed: String) {
         self.tiles = tiles
         self.layout = layout
         self.typed = typed
+        revealStarted.removeAll()
+        stopRevealTimer()
         needsDisplay = true
     }
 
@@ -162,8 +174,70 @@ final class SwitcherGridView: NSView {
 
     func setPreview(_ image: CGImage, for id: CGWindowID) {
         guard let index = tiles.firstIndex(where: { $0.id == id }) else { return }
+        // A tile that was showing its skeleton fades to the picture; one that already had a
+        // picture just swaps to the newer one.
+        if tiles[index].preview == nil {
+            revealStarted[id] = CACurrentMediaTime()
+            startRevealTimer()
+        }
         tiles[index].preview = image
         needsDisplay = true
+    }
+
+    private func startRevealTimer() {
+        guard revealTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let now = CACurrentMediaTime()
+            self.revealStarted = self.revealStarted.filter { now - $0.value < SkeletonReveal.duration }
+            if self.revealStarted.isEmpty { self.stopRevealTimer() }
+            self.needsDisplay = true
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        revealTimer = timer
+    }
+
+    private func stopRevealTimer() {
+        revealTimer?.invalidate()
+        revealTimer = nil
+    }
+
+    /// 1 once a tile's picture is fully shown; below 1 while it fades in over the skeleton.
+    private func revealProgress(for id: CGWindowID) -> CGFloat {
+        guard let started = revealStarted[id] else { return 1 }
+        return SkeletonReveal.progress(elapsed: CACurrentMediaTime() - started)
+    }
+
+    /// A placeholder shaped like a window: a title bar, a sidebar and a few lines of content. Shown until the real picture arrives.
+    private func drawSkeleton(in frame: CGRect, opacity: CGFloat) {
+        guard opacity > 0.01 else { return }
+        let ink = NSColor.labelColor
+        func block(_ rect: CGRect, _ alpha: CGFloat, radius: CGFloat = 3) {
+            ink.withAlphaComponent(alpha * opacity).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        }
+        let barHeight = min(max(frame.height * 0.11, 12), 22)
+        block(CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: barHeight), 0.10, radius: 0)
+        // A short pill where the window title would be. (No traffic-light dots: the hint chip
+        // sits on that corner.)
+        let pillHeight = min(barHeight * 0.36, 7)
+        let pillWidth = min(frame.width * 0.28, 110)
+        block(CGRect(x: frame.midX - pillWidth / 2, y: frame.minY + (barHeight - pillHeight) / 2,
+                     width: pillWidth, height: pillHeight), 0.16, radius: pillHeight / 2)
+        let body = CGRect(x: frame.minX, y: frame.minY + barHeight, width: frame.width, height: frame.height - barHeight)
+            .insetBy(dx: 10, dy: 10)
+        guard body.width > 40, body.height > 24 else { return }
+        let sidebarWidth = min(body.width * 0.24, 70)
+        block(CGRect(x: body.minX, y: body.minY, width: sidebarWidth, height: body.height), 0.08, radius: 4)
+        let lineHeight = min(max(body.height * 0.07, 5), 9)
+        let lineX = body.minX + sidebarWidth + 10
+        let lineSpace = body.maxX - lineX
+        let widths: [CGFloat] = [0.55, 0.95, 0.85, 0.9, 0.6, 0.8, 0.4]
+        var y = body.minY + 2
+        for (index, share) in widths.enumerated() where y + lineHeight <= body.maxY {
+            block(CGRect(x: lineX, y: y, width: lineSpace * share, height: lineHeight), index == 0 ? 0.16 : 0.09)
+            y += lineHeight * (index == 0 ? 2.4 : 1.9)
+        }
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -225,29 +299,26 @@ final class SwitcherGridView: NSView {
             x: titleX, y: line.midY - titleHeight / 2 - 1, width: max(titleRight - titleX, 0), height: titleHeight
         ))
 
-        // Preview, or the app icon while no picture is available.
+        // The picture, or a skeleton window until one arrives; the two cross-fade.
         let clip = NSBezierPath(roundedRect: frame, xRadius: previewRadius, yRadius: previewRadius)
         NSGraphicsContext.saveGraphicsState()
         clip.addClip()
         NSColor(white: 0.5, alpha: 0.18).setFill()
         frame.fill()
         let pictureOpacity = (covered ? coveredOpacity : 1) * opacity
+        let reveal = tile.preview == nil ? 0 : revealProgress(for: tile.id)
+        drawSkeleton(in: frame, opacity: (1 - reveal) * pictureOpacity)
         if let preview = tile.preview {
             let image = NSImage(cgImage: preview, size: .zero)
             image.draw(
                 in: aspectFit(CGSize(width: preview.width, height: preview.height), in: frame),
-                from: .zero, operation: .sourceOver, fraction: pictureOpacity, respectFlipped: true, hints: nil
-            )
-        } else if let icon = tile.appIcon {
-            let side = min(64, frame.width * 0.6, frame.height * 0.6)
-            icon.draw(
-                in: CGRect(x: frame.midX - side / 2, y: frame.midY - side / 2, width: side, height: side),
-                from: .zero, operation: .sourceOver, fraction: pictureOpacity, respectFlipped: true, hints: nil
+                from: .zero, operation: .sourceOver, fraction: pictureOpacity * reveal, respectFlipped: true, hints: nil
             )
         }
         NSGraphicsContext.restoreGraphicsState()
 
-        NSColor.separatorColor.setStroke()
+        // A hairline just strong enough to separate a preview from the glass around it.
+        NSColor.labelColor.withAlphaComponent(0.06 * opacity).setStroke()
         let border = NSBezierPath(
             roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: previewRadius, yRadius: previewRadius
         )
@@ -326,8 +397,26 @@ final class SwitcherNoticeView: NSView {
         body.draw(in: CGRect(x: inset, y: 48, width: width, height: 60))
 
         let footer = NSAttributedString(string: "Esc to close", attributes: [
-            .font: NSFont.systemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.tertiaryLabelColor,
+            .font: NSFont.systemFont(ofSize: 11, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor,
         ])
         footer.draw(at: CGPoint(x: inset, y: bounds.height - 28))
+    }
+}
+
+/// A stretchable rounded-rectangle mask for an `NSVisualEffectView`. Rounding the view with a
+/// layer corner radius clips only the glass: the window's shadow and edge line are still drawn
+/// for the full square frame, which shows as a second, sharp corner. A mask image shapes the
+/// window itself, so the shadow follows the same curve.
+enum GlassMask {
+    static func roundedRect(radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 }

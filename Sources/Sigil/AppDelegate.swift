@@ -33,8 +33,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         applyAppearance()
-        SigilSettings.shared.onChange = { [weak self] in self?.applyAppearance() }
+        SigilSettings.shared.onChange = { [weak self] in
+            guard let self else { return }
+            self.applyAppearance()
+            // The menu and tooltip name the Hints shortcut, which may just have changed.
+            self.updateStatusUI(running: self.isRunning)
+        }
         setupStatusItem()
+
+        // Every Accessibility call from this process waits at most this long for the other app
+        // (the system default is about six seconds). Places that need a tighter limit set their
+        // own on the element.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 2.0)
+
+        coordinator.isWorkspaceBusy = { [weak self] in self?.workspaces.isBusy ?? false }
+        coordinator.onWorkspaceChosen = { [weak self] workspace, display in
+            self?.workspaces.switchTo(workspace, on: display)
+        }
+        settingsWindow.captureNextKey = { [weak self] handler in
+            self?.coordinator.captureNextKey(handler) ?? false
+        }
+        settingsWindow.cancelKeyCapture = { [weak self] in self?.coordinator.cancelKeyCapture() }
 
         coordinator.onVisualModeActiveChange = { [weak self] active in
             guard let self else { return }
@@ -109,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "⌘"
-        item.button?.toolTip = "Sigil — press Control + Space to show hints"
+        item.button?.toolTip = "Sigil — press \(SigilSettings.shared.shortcut(for: .hints).display) to show hints"
 
         let menu = NSMenu()
         let status = NSMenuItem(title: "Sigil", action: nil, keyEquivalent: "")
@@ -184,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isRunning = running
         if let status = statusItem?.menu?.items.first {
             status.title = running
-                ? "Sigil — active (Ctrl + Space)"
+                ? "Sigil — active (\(SigilSettings.shared.shortcut(for: .hints).display))"
                 : "Sigil — needs Accessibility access"
         }
         refreshStatusPresentation()
@@ -211,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             button.image = nil
             button.title = isRunning ? "⌘" : "⌘⚠︎"
-            button.toolTip = "Sigil — press Control + Space to show hints"
+            button.toolTip = "Sigil — press \(SigilSettings.shared.shortcut(for: .hints).display) to show hints"
         }
     }
 

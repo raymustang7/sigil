@@ -33,13 +33,21 @@ enum WindowSwitcher {
             return false
         }
         app.activate()
+        // Raising the window talks to the app over Accessibility, which blocks until it
+        // answers: keep that off the main thread, where the keyboard tap lives.
+        ActionExecutor.queue.async { raise(window) }
+        Log.write("switcher: focus \(window.appName)")
+        return true
+    }
 
+    private static func raise(_ window: WindowInfo) {
         let appElement = AXUIElementCreateApplication(window.pid)
         AXUIElementSetMessagingTimeout(appElement, 0.5)
         let axWindows = AX.windows(appElement)
         var elements: [AXUIElement] = []
         var candidates: [(frame: CGRect, title: String)] = []
         for element in axWindows {
+            AXUIElementSetMessagingTimeout(element, 0.5)
             guard let frame = AX.frame(element) else { continue }
             elements.append(element)
             candidates.append((frame, AX.string(element, kAXTitleAttribute as String) ?? ""))
@@ -48,7 +56,5 @@ enum WindowSwitcher {
             AX.perform(elements[index], kAXRaiseAction as String)
             AX.setBool(elements[index], kAXMainAttribute as String, true)
         }
-        Log.write("switcher: focus \(window.appName)")
-        return true
     }
 }

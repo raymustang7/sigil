@@ -37,7 +37,7 @@ enum WindowScoreConfig {
     static let sampleInterval: TimeInterval = 2.0
     /// Whether the tracker takes background pictures of windows. Off removes the content
     /// criterion and cached previews; previews are then captured only when the switcher opens.
-    static let backgroundSampling = true
+    static let backgroundSampling = false
 }
 
 /// Which half of the list a window belongs to. Visible windows always come first.

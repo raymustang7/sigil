@@ -19,6 +19,18 @@ final class WindowSwitcherController: @unchecked Sendable {
     private var state: State = .idle
     /// Bumped on every open and close so late previews from an earlier opening are ignored.
     private var session = 0
+    /// Previews from earlier openings, shown at once while fresh ones are captured.
+    private var previews = PreviewCache()
+    private var pacing = CapturePacing()
+    /// Closes the switcher when no key has been pressed for a while. Not used for the
+    /// permission notice, which has to be read.
+    private lazy var idleTimer = IdleTimer(seconds: SigilTimeouts.windowSwitcher) { [weak self] in
+        guard let self, self.state == .loading || self.state == .active else { return }
+        Log.write("switcher: closed after \(Int(SigilTimeouts.windowSwitcher)) s without a key")
+        self.close()
+    }
+    /// Twice the tallest tile, so previews stay sharp on Retina displays at any grid size.
+    private static let previewPixelHeight = Int(SwitcherGridLayout.maxTileHeight * 2)
     private var shown: [WindowInfo] = []
     private var labels: [String] = []
     private var typed = ""
@@ -29,17 +41,15 @@ final class WindowSwitcherController: @unchecked Sendable {
 
     var isActive: Bool { state != .idle }
 
-    /// Ctrl + Shift + Space.
+    /// The Window switcher shortcut from Settings.
     func isActivationHotkey(_ stroke: KeyStroke) -> Bool {
-        stroke.keyCode == KeyStroke.space
-            && stroke.hasControl
-            && stroke.hasShift
-            && !stroke.hasCommand
-            && !stroke.hasOption
+        SigilSettings.shared.shortcut(for: .switcher).matches(stroke)
     }
 
     func activate() {
-        guard let screen = NSScreen.main else { return }
+        // Always the primary display (the one set as "Main display" in System Settings), not the
+        // display that currently has keyboard focus: the panel then opens in one known place.
+        guard let screen = NSScreen.screens.first else { return }
         session += 1
 
         guard WindowCapture.hasPermission else {
@@ -53,6 +63,7 @@ final class WindowSwitcherController: @unchecked Sendable {
         // The tracker cannot start before the permission exists; make sure it runs from now on.
         tracker.start()
         state = .loading
+        idleTimer.restart()
         let opening = session
         tracker.snapshot { [weak self] snapshot in
             guard let self, self.state == .loading, self.session == opening else { return }
@@ -61,6 +72,7 @@ final class WindowSwitcherController: @unchecked Sendable {
     }
 
     private func present(_ snapshot: WindowActivityTracker.Snapshot, on screen: NSScreen) {
+        previews.prune(live: WindowCatalog.existingWindowIDs())
         let byID = Dictionary(uniqueKeysWithValues: snapshot.windows.map { ($0.id, $0) })
         let candidates = snapshot.windows.map { window in
             WindowCandidate(
@@ -95,7 +107,7 @@ final class WindowSwitcherController: @unchecked Sendable {
                 label: label,
                 title: window.title.isEmpty ? window.appName : window.title,
                 appIcon: icons[window.pid],
-                preview: snapshot.thumbnails[window.id],
+                preview: snapshot.thumbnails[window.id] ?? previews.preview(for: window.id),
                 part: window.part,
                 audio: markers.audio,
                 activity: markers.activity
@@ -104,17 +116,38 @@ final class WindowSwitcherController: @unchecked Sendable {
 
         panel.show(tiles: tiles, layout: layout, typed: typed, on: screen)
         state = .active
+        // The two seconds count from the moment the panel is up.
+        idleTimer.restart()
         Log.write("switcher: opened with \(shown.count) windows (\(layout.hiddenCount) not shown)")
 
-        // Fresh, sharper previews replace the cached ones as they arrive.
-        let opening = session
-        let ids = shown.map(\.id)
-        let pixelHeight = Int(layout.tileHeight * 2)
-        guard !ids.isEmpty else { return }
+        // Usually the previews were captured a moment ago, when the shortcut's modifiers went
+        // down. If not (first press was the whole chord at once, or a slow start), capture now.
+        if !shown.isEmpty, !pacing.isFresh(now: CFAbsoluteTimeGetCurrent()) {
+            capturePreviews()
+        }
+    }
+
+    // MARK: - Previews
+
+    /// Called when the shortcut's modifiers have just been pressed: the switcher is probably
+    /// about to open, so its previews are captured ahead of time.
+    func prepare() {
+        guard state == .idle, WindowCapture.hasPermission else { return }
+        capturePreviews()
+    }
+
+    /// Captures every on-screen window, keeps the pictures for this and later openings, and
+    /// puts them on the panel if it is open when they arrive.
+    private func capturePreviews() {
+        guard pacing.begin(now: CFAbsoluteTimeGetCurrent()) else { return }
         Task { [weak self] in
-            let images = await WindowCapture.capture(windowIDs: ids, maxPixelHeight: pixelHeight)
+            let ids = WindowCatalog.onScreenWindows().map(\.id)
+            let images = await WindowCapture.capture(windowIDs: ids, maxPixelHeight: Self.previewPixelHeight)
             DispatchQueue.main.async {
-                guard let self, self.state == .active, self.session == opening else { return }
+                guard let self else { return }
+                self.pacing.finish(now: CFAbsoluteTimeGetCurrent())
+                self.previews.store(images)
+                guard self.state == .active else { return }
                 for (id, image) in images {
                     self.panel.setPreview(image, for: id)
                 }
@@ -122,10 +155,22 @@ final class WindowSwitcherController: @unchecked Sendable {
         }
     }
 
+    // MARK: - Mouse
+
+    /// A click outside the panel closes the switcher and is passed on; a click on the panel is
+    /// swallowed. Returns `true` to consume the click.
+    func handleClick(at location: CGPoint) -> Bool {
+        guard state != .idle else { return false }
+        if PanelClick.isInside(eventLocation: location, panelFrame: panel.visibleFrame) { return true }
+        close()
+        return false
+    }
+
     // MARK: - Key handling
 
     /// Every key is swallowed while the switcher is up.
     func handle(_ stroke: KeyStroke) -> Bool {
+        if state == .loading || state == .active { idleTimer.restart() }
         switch state {
         case .idle:
             return false
@@ -180,6 +225,7 @@ final class WindowSwitcherController: @unchecked Sendable {
     }
 
     private func close() {
+        idleTimer.stop()
         session += 1
         panel.hide()
         shown = []

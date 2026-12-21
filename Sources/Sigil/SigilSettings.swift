@@ -73,6 +73,61 @@ final class SigilSettings {
         }
     }
 
+    // MARK: - Shortcuts
+
+    static func shortcutKey(for action: ShortcutAction) -> String {
+        "com.sigil.shortcut.\(action.rawValue)"
+    }
+
+    /// Decoded shortcuts. The keyboard tap asks on every key press, so they are not re-read
+    /// from `UserDefaults` each time.
+    private var shortcutCache: [ShortcutAction: Shortcut] = [:]
+
+    func shortcut(for action: ShortcutAction) -> Shortcut {
+        if let cached = shortcutCache[action] { return cached }
+        var value = action.defaultShortcut
+        if let data = defaults.data(forKey: Self.shortcutKey(for: action)),
+           let stored = try? JSONDecoder().decode(Shortcut.self, from: data), stored.hasRequiredModifier {
+            value = stored
+        }
+        shortcutCache[action] = value
+        return value
+    }
+
+    /// The function `stroke` starts, if any.
+    func action(matching stroke: KeyStroke) -> ShortcutAction? {
+        ShortcutAction.allCases.first { shortcut(for: $0).matches(stroke) }
+    }
+
+    /// A shortcut still held down. Its repeats are swallowed and do nothing; otherwise holding
+    /// one would open and close its mode over and over, or type into the mode it just opened.
+    func isHeldShortcut(_ stroke: KeyStroke) -> Bool {
+        stroke.isRepeat && action(matching: stroke) != nil
+    }
+
+    /// Saves `shortcut` for `action` unless it lacks a modifier or another function has it.
+    @discardableResult
+    func setShortcut(_ shortcut: Shortcut, for action: ShortcutAction) -> ShortcutChange {
+        guard shortcut.hasRequiredModifier else { return .needsModifier }
+        if let holder = ShortcutAction.allCases.first(where: { $0 != action && self.shortcut(for: $0).sameKeys(as: shortcut) }) {
+            return .usedBy(holder)
+        }
+        let changed = shortcut != self.shortcut(for: action)
+        if shortcut == action.defaultShortcut {
+            defaults.removeObject(forKey: Self.shortcutKey(for: action))
+        } else if let data = try? JSONEncoder().encode(shortcut) {
+            defaults.set(data, forKey: Self.shortcutKey(for: action))
+        }
+        shortcutCache[action] = shortcut
+        if changed { onChange?() }
+        return .saved
+    }
+
+    @discardableResult
+    func resetShortcut(for action: ShortcutAction) -> ShortcutChange {
+        setShortcut(action.defaultShortcut, for: action)
+    }
+
     func resetHintBudget() {
         let changed = hintBudget != Self.defaultHintBudget
         defaults.removeObject(forKey: Self.hintBudgetKey)

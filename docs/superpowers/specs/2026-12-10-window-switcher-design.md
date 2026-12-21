@@ -69,6 +69,9 @@ window, above all one that hints cannot reach because it is covered.
   only when the switcher opens, the content-changing criterion and its `●` source are removed,
   and ranking uses last interaction, audio and title changes. *(Writer's proposal, put to the
   owner; not explicitly confirmed.)*
+  **Result, 2026-12-11:** the owner ran the build with background capture on and the indicator
+  stayed lit the whole time. `backgroundSampling` is now `false`; the fallback above is what
+  ships.
 - The old capture call `CGWindowListCreateImage` is unavailable in the current SDK; capture
   goes through ScreenCaptureKit.
 - All input still arrives through the single `InputTap` and is routed by `InputCoordinator`;
@@ -211,9 +214,11 @@ asleep, and drops state for windows that have closed.
 
 ### Panel
 
-- Appears on the display that holds the focused window (as the current switcher's
-  `NSScreen.main`). Other displays show nothing. The working display gets only a faint tint
-  behind the panel.
+- Appears on the primary display (the "Main display" of System Settings,
+  `NSScreen.screens.first`), always. Other displays show nothing. That display gets only a
+  faint tint behind the panel. *(Changed 2026-12-11 at the owner's request: the first build
+  followed the focused display, and the owner found a panel that moves hard to keep track
+  of. "Working display" elsewhere in this document now means the main display.)*
 - Background: the system frosted-glass material (vibrant, behind-window blur), light and
   translucent, rounded corners, following Sigil's Light/Dark appearance setting.
 - Grid: tiles flow left to right, top to bottom, rows centred. All tiles share one height;

@@ -8,10 +8,18 @@ enum AppleScriptError: Error, CustomStringConvertible {
 }
 
 enum AppleScriptRunner {
+    /// Seconds one Apple event may wait for the target app. AppleScript's own default is two
+    /// minutes per event, which would leave a workspace switch hanging on a frozen app.
+    static let eventTimeout = 15
+
+    static func withTimeout(_ source: String, seconds: Int) -> String {
+        "with timeout of \(seconds) seconds\n\(source)\nend timeout"
+    }
+
     @discardableResult
     static func run(_ source: String) throws -> NSAppleEventDescriptor {
         var error: NSDictionary?
-        guard let script = NSAppleScript(source: source) else {
+        guard let script = NSAppleScript(source: withTimeout(source, seconds: eventTimeout)) else {
             throw AppleScriptError.failed("could not compile script")
         }
         let result = script.executeAndReturnError(&error)

@@ -81,3 +81,74 @@ enum ImageDiff {
         return Double(total) / Double(a.count) > noiseThreshold
     }
 }
+
+/// The preview each window showed the last time the switcher was open, kept in memory only.
+/// The next opening shows these at once and swaps in fresh captures a moment later, instead of
+/// showing bare app icons while the captures are taken.
+struct PreviewCache {
+    private var images: [CGWindowID: CGImage] = [:]
+
+    mutating func store(_ fresh: [CGWindowID: CGImage]) {
+        images.merge(fresh) { _, new in new }
+    }
+
+    func preview(for id: CGWindowID) -> CGImage? {
+        images[id]
+    }
+
+    /// Forget windows that are gone, so closed windows do not pile up.
+    mutating func prune(live: Set<CGWindowID>) {
+        images = images.filter { live.contains($0.key) }
+    }
+}
+
+/// Decides when a round of preview captures may start, so that holding or tapping the
+/// switcher's modifiers does not queue captures on top of each other.
+struct CapturePacing {
+    /// Shortest pause between the end of one round and the start of the next.
+    static let minimumGap: TimeInterval = 0.5
+    /// How long finished previews count as current; the switcher does not capture again if it
+    /// opens within this time.
+    static let freshFor: TimeInterval = 1.0
+    /// A round that has not reported back after this long is treated as lost.
+    static let giveUpAfter: TimeInterval = 3.0
+
+    private var startedAt: TimeInterval?
+    private var finishedAt: TimeInterval?
+
+    private func isCapturing(now: TimeInterval) -> Bool {
+        guard let startedAt else { return false }
+        return now - startedAt < Self.giveUpAfter
+    }
+
+    /// Returns `true` if a round may start now, and records that it has.
+    mutating func begin(now: TimeInterval) -> Bool {
+        if isCapturing(now: now) { return false }
+        if let finishedAt, now - finishedAt < Self.minimumGap { return false }
+        startedAt = now
+        return true
+    }
+
+    mutating func finish(now: TimeInterval) {
+        startedAt = nil
+        finishedAt = now
+    }
+
+    /// Previews are being captured right now, or were a moment ago.
+    func isFresh(now: TimeInterval) -> Bool {
+        if isCapturing(now: now) { return true }
+        if let finishedAt { return now - finishedAt < Self.freshFor }
+        return false
+    }
+}
+
+/// Timing of the fade from a tile's skeleton placeholder to its real preview.
+enum SkeletonReveal {
+    static let duration: TimeInterval = 0.22
+
+    /// 0 (skeleton only) to 1 (preview only), easing out.
+    static func progress(elapsed: TimeInterval) -> CGFloat {
+        let linear = min(max(elapsed / duration, 0), 1)
+        return CGFloat(1 - pow(1 - linear, 3))
+    }
+}

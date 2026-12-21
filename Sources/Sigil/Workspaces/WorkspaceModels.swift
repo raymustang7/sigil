@@ -76,19 +76,65 @@ final class WorkspaceStore {
         load()
     }
 
+    /// Where a store file that could not be read was moved to, if that happened at launch.
+    private(set) var unreadableBackup: URL?
+
+    /// Display keys whose active workspace was set during this launch (not carried over from
+    /// an earlier one).
+    private var activatedThisLaunch: Set<String> = []
+
+    /// True when something is at the store's path that could neither be read nor moved aside.
+    /// Nothing is saved then: overwriting it could destroy the user's workspaces.
+    private(set) var isReadOnly = false
+
     private func load() {
-        guard let raw = try? Data(contentsOf: url) else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard let raw = try? Data(contentsOf: url) else {
+            isReadOnly = true
+            Log.write("workspaces: \(url.lastPathComponent) exists but cannot be opened; workspaces will not be saved")
+            return
+        }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        if let d = try? dec.decode(StoreFile.self, from: raw) { data = d }
+        do {
+            data = try dec.decode(StoreFile.self, from: raw)
+        } catch {
+            // Never save over a file we could not read: it may hold every workspace the user
+            // has. Move it aside so the next save starts a new file and the old one survives.
+            let stamp = DateFormatter()
+            stamp.locale = Locale(identifier: "en_US_POSIX")
+            stamp.dateFormat = "yyyyMMdd-HHmmss"
+            let backup = url.deletingLastPathComponent()
+                .appendingPathComponent("workspaces.unreadable-\(stamp.string(from: Date())).json")
+            do {
+                try FileManager.default.moveItem(at: url, to: backup)
+                unreadableBackup = backup
+                Log.write("workspaces: store could not be read (\(error)); kept as \(backup.lastPathComponent)")
+            } catch let moveError {
+                isReadOnly = true
+                Log.write("workspaces: store could not be read and could not be moved aside: \(moveError)")
+            }
+        }
+    }
+
+    /// Whether the workspace marked active on this display was entered during this launch. A
+    /// marker left from an earlier launch says nothing about what is on screen now.
+    func wasActivatedThisLaunch(_ displayKey: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return activatedThisLaunch.contains(displayKey)
     }
 
     /// Caller must hold `lock`.
     private func save() {
+        guard !isReadOnly else { return }
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
-        if let raw = try? enc.encode(data) { try? raw.write(to: url, options: .atomic) }
+        do {
+            try enc.encode(data).write(to: url, options: .atomic)
+        } catch {
+            Log.write("workspaces: could not save the store: \(error)")
+        }
     }
 
     func workspaces(for displayKey: String) -> [Workspace] {
@@ -121,7 +167,13 @@ final class WorkspaceStore {
 
     func setActive(_ id: UUID?, for displayKey: String) {
         lock.lock(); defer { lock.unlock() }
-        if let id { data.active[displayKey] = id } else { data.active.removeValue(forKey: displayKey) }
+        if let id {
+            data.active[displayKey] = id
+            activatedThisLaunch.insert(displayKey)
+        } else {
+            data.active.removeValue(forKey: displayKey)
+            activatedThisLaunch.remove(displayKey)
+        }
         save()
     }
 }

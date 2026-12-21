@@ -18,10 +18,28 @@ enum WorkspaceSwitcher {
 
     /// Re-snapshot the workspace currently active on `display` (only when the user opted in).
     static func refreshActive(on display: WorkspaceDisplay) {
-        guard SigilSettings.shared.resaveWorkspaceOnLeave, let active = WorkspaceStore.shared.activeWorkspace(for: display.key) else { return }
-        if let updated = try? snapshot(name: active.name, display: display, id: active.id) {
-            WorkspaceStore.shared.upsert(updated)
+        let store = WorkspaceStore.shared
+        guard SigilSettings.shared.resaveWorkspaceOnLeave, let active = store.activeWorkspace(for: display.key) else { return }
+        guard let updated = try? snapshot(name: active.name, display: display, id: active.id) else { return }
+        guard shouldResave(old: active, new: updated, activatedThisLaunch: store.wasActivatedThisLaunch(display.key)) else {
+            Log.write("workspace: not re-saving \(active.name) — what is on screen is not known to be that workspace")
+            return
         }
+        store.upsert(updated)
+    }
+
+    /// Whether the workspace being left may be overwritten with what is on screen now.
+    /// - It must have been entered (or saved) during this launch. After a restart or login the
+    ///   "active" marker is stale: the desktop is whatever happened to reopen, not that workspace.
+    /// - An empty desktop never replaces a saved layout.
+    static func shouldResave(old: Workspace, new: Workspace, activatedThisLaunch: Bool) -> Bool {
+        guard activatedThisLaunch else { return false }
+        if windowCount(new) == 0, windowCount(old) > 0 { return false }
+        return true
+    }
+
+    private static func windowCount(_ ws: Workspace) -> Int {
+        ws.chromeWindows.count + ws.claudeWindows.count + (ws.otherWindows?.count ?? 0)
     }
 
     static func switchTo(_ ws: Workspace, on display: WorkspaceDisplay) throws {
@@ -29,7 +47,7 @@ enum WorkspaceSwitcher {
         refreshActive(on: display)
         // 1. Each adapter opens/places its own windows and minimizes the ones not in the snapshot.
         var chromeError: Error?
-        do { try ChromeWorkspace.restore(ws.chromeWindows, on: display, displays: displays) } catch { chromeError = error }
+        do { try ChromeWorkspace.restore(ws.chromeWindows, workspaceID: ws.id, on: display, displays: displays) } catch { chromeError = error }
         ClaudeWorkspace.restore(ws.claudeWindows, on: display, displays: displays)
         OtherAppsWorkspace.restore(ws.otherWindows ?? [], on: display, displays: displays)
         // 2. Rebuild the visibility stack across all apps.

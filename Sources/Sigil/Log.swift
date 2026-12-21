@@ -14,7 +14,11 @@ enum Log {
         return dir.appendingPathComponent("sigil.log").path
     }()
 
+    private static let lock = NSLock()
+
+    /// Safe to call from any thread.
     static func write(_ message: String) {
+        lock.lock(); defer { lock.unlock() }
         let timestamp = ISO8601DateFormatter().string(from: Date())
         let line = "[\(timestamp)] \(message)\n"
         guard let data = line.data(using: .utf8) else { return }

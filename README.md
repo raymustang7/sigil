@@ -23,7 +23,7 @@ jumping between windows, and rearranging them when you change what you're workin
 
 ### Keyboard hints
 
-Press **Control + Space**. Every element you could click (buttons, links, tabs, text fields,
+Press **Control + Option + Space**. Every element you could click (buttons, links, tabs, text fields,
 menu-bar items) gets a two-letter label. Type the two letters and Sigil activates that element
 for you.
 
@@ -38,14 +38,15 @@ information that VoiceOver uses, so apps need no plugin or integration
 
 | Key | Action |
 |-----|--------|
-| **Control + Space** | Show or hide hints |
+| **Control + Option + Space** | Show or hide hints |
+| a mouse click, switching app or Space, or 5 seconds without a key | Hide hints |
 | two letters | Activate the labelled element |
 | **Delete** | Undo the last typed character |
 | **Esc** | Cancel |
 
 ### Window switcher
 
-Press **Control + Shift + Space**. A glass panel opens on the display you are working on and
+Press **Control + Option + Tab**. A glass panel opens on your main display (always the same one) and
 shows every window that is on screen, across all displays, as a large preview with its app icon
 and title. Each preview carries a letter; type it to jump to that window.
 
@@ -53,17 +54,24 @@ The order is meant to put the window you want first:
 
 - Windows you can see come first, then windows hidden behind others (slightly dimmed).
 - Inside each group, windows are sorted by a score: how recently you used them, whether their
-app is playing audio, whether their content is changing, and whether their title just changed.
-- A green **♪** marks a window whose app is playing audio; a green **●** marks one that is
-doing something (content or title changing).
+app is playing audio, and whether their title just changed.
+- A green **♪** marks a window whose app is playing audio; a green **●** marks one whose title
+just changed.
+- Previews are captured when the switcher opens, and already a moment earlier: as soon as
+more than half of the shortcut's modifier keys are held (both Control and Option for the
+default), so the pictures are usually ready by the time the panel appears. A window whose
+picture is not ready yet shows a grey skeleton that fades into the picture. The macOS
+screen-recording indicator therefore shows when those modifiers are pressed together, not on
+every single modifier press. (Watching window content in the background kept the indicator lit,
+so it is off: `backgroundSampling` in `WindowScore.swift`.)
 
 | Key | Action |
 |-----|--------|
-| **Control + Shift + Space** | Open the switcher; press again to close |
+| **Control + Option + Tab** | Open the switcher; press again to close |
 | the letter on a preview | Focus that window |
 | **Return** | Focus the first preview |
 | **Delete** | Undo the last typed letter |
-| **Esc** | Cancel |
+| **Esc**, a click outside the panel, or 2 seconds without a key | Cancel |
 
 > Only windows on screen are listed. Minimized windows and windows on other Spaces are left out.
 > Audio is attributed to the app, not the window: when one Chrome window plays music, every
@@ -79,7 +87,12 @@ each window sits, and how they stack. Save one for each kind of work, such as co
 a call, and switch between them instead of dragging windows around. Each display keeps its own
 list, so changing the workspace on one screen leaves the others alone.
 
-Open the Sigil menu → **Workspaces**:
+Press **Control + Option + W** to open the workspace picker on your main display: every saved
+workspace is listed under its display with a letter, and typing the letter switches that
+display to it. Esc, the shortcut again, a click outside the panel, or 2 seconds without a key
+closes the picker.
+
+To save, update or delete workspaces, open the Sigil menu → **Workspaces**:
 
 ![The Workspaces submenu: saved workspaces listed under each display, with the active one ticked](docs/images/workspace_menu.png)
 
@@ -118,6 +131,14 @@ every switch, so tabs you opened and windows you moved are there when you come b
 
 **Appearance.** Hints and Sigil's own windows can follow the system's Light/Dark setting or be
 pinned to either one.
+
+**Shortcuts.** Hints, the window switcher and the workspace picker each have a shortcut you
+can change: click **Record** and press the new combination (Esc cancels), or **Reset** to go
+back to the default. The shortcuts named in this README are the defaults. A change applies at
+once. Two rules: a shortcut must include Control, Option or Command, and two functions cannot
+share one. Sigil keeps a shortcut's key presses for itself, so the app in front never receives
+them; Sigil does not stop you from choosing a combination that an app or macOS also uses, so
+pick one you do not need elsewhere.
 
 ## How it works
 
@@ -165,8 +186,8 @@ and re-stack windows, minimize the rest. Snapshots are plain JSON in
 | On-screen windows and how much of each is showing | `WindowCatalog` / `Occlusion` |
 | Background activity tracking | `WindowActivityTracker` / `AudioActivity` / `WindowCapture` |
 | Switcher grid and glass panel | `SwitcherGridLayout` / `SwitcherPanel` |
-| Workspaces | `WorkspaceMenuController` / `WorkspaceSwitcher` / `WorkspaceStore` |
-| Settings | `SigilSettings` / `SettingsWindowController` |
+| Workspaces | `WorkspaceMenuController` / `WorkspacePickerController` / `WorkspaceSwitcher` / `WorkspaceStore` |
+| Settings and customisable shortcuts | `SigilSettings` / `Shortcut` / `SettingsWindowController` |
 
 ## Requirements
 

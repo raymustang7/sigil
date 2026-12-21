@@ -37,7 +37,7 @@ final class IdleTimerTests: XCTestCase {
 
     func testTimeoutsAreTheAgreedValues() {
         XCTAssertEqual(SigilTimeouts.hints, 5)
-        XCTAssertEqual(SigilTimeouts.windowSwitcher, 2)
+        XCTAssertEqual(SigilTimeouts.windowSwitcher, 10)
         XCTAssertEqual(SigilTimeouts.workspacePicker, 2)
     }
 }

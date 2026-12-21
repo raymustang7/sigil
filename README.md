@@ -71,7 +71,7 @@ so it is off: `backgroundSampling` in `WindowScore.swift`.)
 | the letter on a preview | Focus that window |
 | **Return** | Focus the first preview |
 | **Delete** | Undo the last typed letter |
-| **Esc**, a click outside the panel, or 2 seconds without a key | Cancel |
+| **Esc**, a click outside the panel, or 10 seconds without a key | Cancel |
 
 > Only windows on screen are listed. Minimized windows and windows on other Spaces are left out.
 > Audio is attributed to the app, not the window: when one Chrome window plays music, every

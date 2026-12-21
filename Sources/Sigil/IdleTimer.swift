@@ -4,7 +4,7 @@ import Foundation
 /// whole keyboard while it is open, so one left open by accident must not stay that way.
 enum SigilTimeouts {
     static let hints: TimeInterval = 5
-    static let windowSwitcher: TimeInterval = 2
+    static let windowSwitcher: TimeInterval = 10
     static let workspacePicker: TimeInterval = 2
 }
 

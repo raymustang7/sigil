@@ -101,10 +101,8 @@ final class WorkspaceTests: XCTestCase {
 
     // MARK: - Setting
 
-    func testResaveOnLeaveDefaultsOffAndPersists() {
-        let suite = "WorkspaceTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testResaveOnLeaveDefaultsOffAndPersists() throws {
+        let defaults = try makeTemporaryDefaults()
         XCTAssertFalse(SigilSettings(defaults: defaults).resaveWorkspaceOnLeave)
         SigilSettings(defaults: defaults).resaveWorkspaceOnLeave = true
         XCTAssertTrue(SigilSettings(defaults: defaults).resaveWorkspaceOnLeave)

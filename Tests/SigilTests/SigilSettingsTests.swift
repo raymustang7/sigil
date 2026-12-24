@@ -2,16 +2,10 @@ import XCTest
 @testable import Sigil
 
 final class SigilSettingsTests: XCTestCase {
-    private var suite: String!
     private var defaults: UserDefaults!
 
-    override func setUp() {
-        suite = "SigilSettingsTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+    override func setUpWithError() throws {
+        defaults = try makeTemporaryDefaults()
     }
 
     func testDefaultIs800() {

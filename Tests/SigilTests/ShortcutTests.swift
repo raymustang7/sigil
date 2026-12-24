@@ -3,16 +3,10 @@ import XCTest
 @testable import Sigil
 
 final class ShortcutTests: XCTestCase {
-    private var suite: String!
     private var defaults: UserDefaults!
 
-    override func setUp() {
-        suite = "ShortcutTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+    override func setUpWithError() throws {
+        defaults = try makeTemporaryDefaults()
     }
 
     private func stroke(_ keyCode: Int64, _ flags: CGEventFlags, _ characters: String = "") -> KeyStroke {

@@ -4,66 +4,66 @@
 
 Drive your whole Mac from the keyboard.
 
-## Why
+## What it is
 
-Using the mouse to get around is slow. Every click means taking a hand off the keyboard,  
-finding the cursor, steering it across the screen (or across three screens), landing on a small  
-target, and coming back. You can see it infront of your eye but you can't reach it without dragging the cursor all the way to it.
+Sigil is a small menu-bar app for macOS. Press a shortcut and everything you can click, in every
+visible window on every display, gets a two-letter label. Type the two letters and Sigil clicks it
+for you. A second shortcut shows all your open windows as previews, so you can jump to any of them
+with a letter.
 
-Browsers solved this years ago. [Vimium](https://github.com/philc/vimium), the Vim-style
-extension for Chrome, puts a short letter label on every link; you type the label and the link
-is clicked. Your hands never leave the keyboard. But Vimium stops at the edge of the web page: it
-can't reach the browser's own toolbar, let alone Finder, Slack, or a window on another display.
-
-Sigil brings that idea to all of macOS. One hotkey labels everything clickable in every visible
-window on every display, in any app. It also covers the other reasons you reach for the mouse:
-jumping between windows, and rearranging them when you change what you're working on.
-
-## Features
-
-### Keyboard hints
-
-Press **Control + Option + Space**. Every element you could click (buttons, links, tabs, text fields,
-menu-bar items) gets a two-letter label. Type the two letters and Sigil activates that element
-for you.
+It works in native apps, browsers and Electron apps, with no plugins. It is free and open source.
 
 ![Hints over a YouTube page: each control and each video in the sidebar has its own label](docs/images/hints-youtube.jpg)
 
-- Works in native apps, browsers and Electron apps alike. Sigil reads the same Accessibility
-information that VoiceOver uses, so apps need no plugin or integration
-- Covers every visible window on every display in a single pass, not only the frontmost app
-- Labels are always two characters, so every target costs the same two keystrokes
+## Why this exists
+
+I built Sigil because reaching for the mouse kept frustrating me. Every click means taking a hand
+off the keyboard, finding the cursor, steering it across the screen (or across three screens),
+landing on a small target, and coming back. I can see the thing I want right in front of me, but I
+can't reach it without dragging the cursor all the way there.
+
+Browsers solved this years ago. [Vimium](https://github.com/philc/vimium), the Vim-style extension
+for Chrome, puts a short letter label on every link; you type the label and the link is clicked.
+But Vimium stops at the edge of the web page. It can't reach the browser's own toolbar, let alone
+Finder, Slack, or a window on another display.
+
+I wanted that for all of macOS, so I made it.
+
+## How I use it
+
+I use two things, in this order: keyboard hints, then the window switcher.
+
+### 1. Keyboard hints
+
+Press **Control + Option + Space**. Every button, link, tab, text field and menu-bar item gets a
+label. Type its two letters to activate it.
 
 ![Close-up: the labels sit on the corner of each control](docs/images/hints-closeup.png)
+
+- Every visible window on every display is covered in one pass, not only the frontmost app
+- Labels are always two characters, so every target costs the same two keystrokes
 
 | Key | Action |
 |-----|--------|
 | **Control + Option + Space** | Show or hide hints |
-| a mouse click, switching app or Space, or 5 seconds without a key | Hide hints |
 | two letters | Activate the labelled element |
 | **Delete** | Undo the last typed character |
 | **Esc** | Cancel |
+| a mouse click, switching app or Space, or 5 seconds without a key | Hide hints |
 
-### Window switcher
+### 2. Window switcher
 
-Press **Control + Option + Tab**. A glass panel opens on your main display (always the same one) and
-shows every window that is on screen, across all displays, as a large preview with its app icon
-and title. Each preview carries a letter; type it to jump to that window.
+Press **Control + Option + Tab**. A panel opens on your main display and shows every on-screen
+window, across all displays, as a large preview with a letter. Type the letter to jump to that
+window.
 
-The order is meant to put the window you want first:
+The window you want should come first:
 
-- Windows you can see come first, then windows hidden behind others (slightly dimmed).
-- Inside each group, windows are sorted by a score: how recently you used them, whether their
-app is playing audio, and whether their title just changed.
-- A green **♪** marks a window whose app is playing audio; a green **●** marks one whose title
-just changed.
-- Previews are captured when the switcher opens, and already a moment earlier: as soon as
-more than half of the shortcut's modifier keys are held (both Control and Option for the
-default), so the pictures are usually ready by the time the panel appears. A window whose
-picture is not ready yet shows a grey skeleton that fades into the picture. The macOS
-screen-recording indicator therefore shows when those modifiers are pressed together, not on
-every single modifier press. (Watching window content in the background kept the indicator lit,
-so it is off: `backgroundSampling` in `WindowScore.swift`.)
+- Windows you can see come first, then windows hidden behind others (slightly dimmed)
+- Within each group, windows are ranked by how recently you used them, whether their app is
+  playing audio, and whether their title just changed
+- A green **♪** marks a window whose app is playing audio; a green **●** marks one whose title just
+  changed
 
 | Key | Action |
 |-----|--------|
@@ -77,8 +77,49 @@ so it is off: `backgroundSampling` in `WindowScore.swift`.)
 > Audio is attributed to the app, not the window: when one Chrome window plays music, every
 > Chrome window shows ♪ and the one you used last comes first.
 
-The scoring criteria and their weights are constants at the top of
-`Sources/Sigil/WindowScore.swift`.
+## Permissions, and why Sigil asks
+
+| Permission | When it asks | Why |
+|------------|--------------|-----|
+| **Accessibility** (required) | First launch | To find what is clickable on screen, to click it for you, and to notice its shortcuts and the letters you type |
+| **Screen Recording** (window switcher only) | First time you open the switcher | To show window previews and titles |
+| **Automation for Google Chrome** (Chrome workspaces only) | First time Sigil reads or restores Chrome's tabs | To save and reopen the tabs of a workspace |
+
+You can change these in System Settings → Privacy & Security. The menu-bar icon shows a ⚠︎ until
+Accessibility is granted, then Sigil starts on its own.
+
+### "Sigil is requesting to bypass the system private window picker"
+
+macOS 15 and later can show this message:
+
+> "Sigil" is requesting to bypass the system private window picker and directly access your screen
+> and audio.
+
+It comes from the window switcher. macOS would rather have apps use its own picker, where you choose
+one window to share each time. The switcher has to show all your windows at once, so it captures
+them directly, and macOS asks whether that is okay.
+
+- **Your screen:** Sigil takes still pictures of your windows for the previews. They stay in memory
+  and are never saved. It takes them when the switcher opens, or a moment earlier when you hold the
+  shortcut's modifier keys (Control and Option by default), so the macOS recording indicator can
+  appear then too
+- **Your audio:** Sigil does not record it. The message mentions audio because macOS uses one
+  permission for both. Sigil only asks macOS which apps are playing sound, to show the ♪
+
+Choose **Allow** if you want the previews. Without it, keyboard hints still work. macOS repeats the
+question from time to time, and Sigil cannot turn that off.
+
+## Install
+
+Download the latest `.dmg` from [Releases](https://github.com/raymustang7/sigil/releases/latest),
+open it and drag Sigil to Applications. Releases are signed and notarized. Sigil needs macOS 14 or
+later.
+
+The version you are running is shown at the top of the Sigil menu.
+
+## Also in Sigil
+
+I don't use these day to day, but they are there if you want them.
 
 ### Workspace manager
 
@@ -189,20 +230,9 @@ and re-stack windows, minimize the rest. Snapshots are plain JSON in
 | Workspaces | `WorkspaceMenuController` / `WorkspacePickerController` / `WorkspaceSwitcher` / `WorkspaceStore` |
 | Settings and customisable shortcuts | `SigilSettings` / `Shortcut` / `SettingsWindowController` |
 
-## Requirements
-
-- macOS 14 or later
-- Xcode with the Swift 6 toolchain, to build
-- **Accessibility permission** (System Settings → Privacy & Security → Accessibility). Sigil
-asks on first launch; the menu-bar icon shows a ⚠︎ until access is granted, then Sigil starts
-on its own
-- **Screen Recording permission**, only if you use the window switcher. Sigil asks the first time
-you press its hotkey; it is needed to show window previews and titles. Previews stay in memory
-and are never saved
-- **Automation permission for Google Chrome**, only if you use workspaces with Chrome. macOS
-asks the first time Sigil reads or restores Chrome's tabs
-
 ## Build and run
+
+You need Xcode with the Swift 6 toolchain.
 
 ```bash
 # Build and assemble a code-signed .app bundle

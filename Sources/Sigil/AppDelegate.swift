@@ -134,6 +134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let status = NSMenuItem(title: "Sigil", action: nil, keyEquivalent: "")
         status.isEnabled = false
         menu.addItem(status)
+        let version = NSMenuItem(title: AppVersion.menuTitle(), action: nil, keyEquivalent: "")
+        version.isEnabled = false
+        menu.addItem(version)
         menu.addItem(.separator())
         let queryItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         queryItem.isEnabled = false
